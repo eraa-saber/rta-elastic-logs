@@ -142,6 +142,24 @@ abstract class LogSearchService
         return [$this->indexPrefix, $this->indexPrefix . '-*'];
     }
 
+    /** Kibana data view pattern: one view covers the bare index and every dated one. */
+    public function dataViewPattern(): string
+    {
+        return $this->indexPrefix . '*';
+    }
+
+    /** Display name of the Kibana data view. */
+    public function dataViewName(): string
+    {
+        return $this->indexPrefix;
+    }
+
+    /** Time field the Kibana data view filters and sorts on. */
+    public function dataViewTimeField(): string
+    {
+        return $this->timestampField();
+    }
+
     public function templateName(): string
     {
         return $this->indexPrefix . '-template';

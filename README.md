@@ -64,6 +64,13 @@ ELASTIC_SSL_VERIFY=false
 ELASTIC_CA_CERT=
 ```
 
+4. Optional: set `KIBANA_HOST` so `create-logs-index` also creates each store's Kibana data view. Kibana uses the `ELASTIC_*` credentials unless `KIBANA_USERNAME` and `KIBANA_PASSWORD` are set.
+
+```env
+KIBANA_HOST=http://localhost:5601
+KIBANA_SPACE=
+```
+
 ## Add a log store
 
 1. Rename the example service. Then fill in `indexConfigKey()`, `mapping()`, `searchableFields()` and `toDocument()`.
@@ -80,11 +87,13 @@ ELASTIC_CA_CERT=
 ],
 ```
 
-3. Register the template and create the current month's index:
+3. Register the template, create the current period's index and, when `KIBANA_HOST` is set, the Kibana data view `payment_logs*`:
 
 ```bash
 php artisan elasticsearch:create-logs-index --type=payment
 ```
+
+   Run it once per store. After that, each new period's index is created on its first write, and the data view already covers it.
 
 4. Write logs from the app:
 
@@ -101,7 +110,7 @@ try {
 | Command | What it does |
 |---|---|
 | `elastic-logs:install` | Publishes the config and the example service, and adds the `.env` keys |
-| `elasticsearch:create-logs-index --type=X [--month=2026-09]` | Registers the template and creates the current period's index |
+| `elasticsearch:create-logs-index --type=X [--month=2026-09]` | Registers the template, creates the current period's index, and creates the Kibana data view when `KIBANA_HOST` is set |
 | `elasticsearch:backfill-logs --type=X [--chunk=500]` | Copies rows from the SQL tables in `log_types.X.tables` into Elasticsearch |
 | `elasticsearch:delete-logs-month <period> --type=X` | Deletes one period: `2026-11-18`, `2026-11` or `2026`, depending on the rotation. Refused for `single` |
 | `elasticsearch:delete-logs-month --older-than=6 --type=X` | Deletes every log older than N months. A dated index is dropped only when its whole period is past the cutoff; the `single` index is trimmed by `created_at` |

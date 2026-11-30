@@ -3,6 +3,7 @@
 namespace Rta\ElasticLogs\Console;
 
 use Illuminate\Console\Command;
+use Rta\ElasticLogs\KibanaDataViews;
 
 class CreateLogsIndex extends Command
 {
@@ -27,11 +28,37 @@ class CreateLogsIndex extends Command
 
         if ($service->createIndexIfMissing($month)) {
             $this->info("Index {$index} created.");
-            return self::SUCCESS;
+        } else {
+            $this->info("Index {$index} already exists.");
         }
 
-        $this->info("Index {$index} already exists.");
+        $this->ensureDataView($service);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Kibana is optional: a failure here is reported but does not fail the
+     * command, since the index itself is already in place.
+     */
+    protected function ensureDataView($service): void
+    {
+        $kibana = app(KibanaDataViews::class);
+        $pattern = $service->dataViewPattern();
+
+        if (! $kibana->enabled()) {
+            $this->line("Kibana: skipped (set KIBANA_HOST to create the data view {$pattern}).");
+            return;
+        }
+
+        try {
+            if ($kibana->ensureFor($service)) {
+                $this->info("Kibana data view {$pattern} created.");
+            } else {
+                $this->info("Kibana data view {$pattern} already exists.");
+            }
+        } catch (\Throwable $e) {
+            $this->warn("Kibana data view {$pattern} not created: {$e->getMessage()}");
+        }
     }
 }
