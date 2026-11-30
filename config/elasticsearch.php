@@ -14,6 +14,16 @@ return [
     'ssl_verify' => env('ELASTIC_SSL_VERIFY', false),
     'ca_cert' => env('ELASTIC_CA_CERT'),
 
+    // Kibana (optional). When KIBANA_HOST is set, create-logs-index also creates the
+    // store's data view ("{prefix}*"), so it shows up in Discover. Username and
+    // password fall back to the Elasticsearch ones above when left empty.
+    'kibana' => [
+        'host' => env('KIBANA_HOST'),
+        'username' => env('KIBANA_USERNAME'),
+        'password' => env('KIBANA_PASSWORD'),
+        'space' => env('KIBANA_SPACE'),
+    ],
+
     // How each store's indices are split: daily, monthly, yearly or single.
     //   daily -> "{prefix}-2026.11.18", monthly -> "{prefix}-2026.11",
     //   yearly -> "{prefix}-2026",      single -> "{prefix}"
