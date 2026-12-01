@@ -6,6 +6,8 @@ use Elastic\Elasticsearch\Client;
 use Elastic\Elasticsearch\ClientBuilder;
 use Elastic\Elasticsearch\Exception\ClientResponseException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Shared behaviour for a log store whose indices are split by time, as set by
@@ -40,6 +42,16 @@ abstract class LogSearchService
 
     protected string $rotation;
 
+    /**
+     * When true (and elasticsearch.auto_setup is on), a new instance registers its
+     * template and Kibana data view on first use. The console commands turn it off
+     * while resolving a store, so a typo in --store creates nothing.
+     */
+    public static bool $autoSetup = true;
+
+    /** Setup steps already done in this process, so the cache is read once. */
+    protected static array $readyKeys = [];
+
     /** Config key under elasticsearch.* holding this store's index prefix. */
     abstract protected function indexConfigKey(): string;
 
@@ -73,7 +85,7 @@ abstract class LogSearchService
         }
 
         $this->client = $builder->build();
-        $this->indexPrefix = rtrim((string) config('elasticsearch.' . $this->indexConfigKey()), '-');
+        $this->indexPrefix = rtrim($this->resolvePrefix(), '-');
 
         if ($this->indexPrefix === '') {
             throw new \RuntimeException(
@@ -82,6 +94,114 @@ abstract class LogSearchService
         }
 
         $this->rotation = $this->resolveRotation();
+
+        if (static::$autoSetup && config('elasticsearch.auto_setup', true)) {
+            $this->ensureReady();
+        }
+    }
+
+    /** Base index name, read from elasticsearch.{indexConfigKey()}. */
+    protected function resolvePrefix(): string
+    {
+        return (string) config('elasticsearch.' . $this->indexConfigKey());
+    }
+
+    /**
+     * Registers the template (and the Kibana data view, when KIBANA_HOST is set)
+     * once, then remembers it in the cache. Never throws: a failure is logged and
+     * retried on a later instance.
+     */
+    public function ensureReady(): void
+    {
+        $templateKey = 'elastic-logs:template:' . $this->templateName() . ':' . $this->templateHash();
+
+        try {
+            if (! $this->isRemembered($templateKey)) {
+                $this->putIndexTemplate();
+                $this->remember($templateKey);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('elastic-logs: template setup failed', ['store' => $this->indexPrefix, 'error' => $e->getMessage()]);
+            return;
+        }
+
+        $this->ensureDataView();
+    }
+
+    /**
+     * Kibana is optional and may be down: an attempt is made at most once every
+     * 10 minutes per store until it succeeds, so a dead Kibana cannot slow every request.
+     */
+    protected function ensureDataView(): void
+    {
+        $kibana = app(KibanaDataViews::class);
+
+        if (! $kibana->enabled()) {
+            return;
+        }
+
+        $readyKey = 'elastic-logs:kibana:' . $this->dataViewPattern();
+
+        if ($this->isRemembered($readyKey) || ! $this->claimAttempt($readyKey . ':attempt', 600)) {
+            return;
+        }
+
+        try {
+            $kibana->ensureFor($this);
+            $this->remember($readyKey);
+        } catch (\Throwable $e) {
+            Log::warning('elastic-logs: Kibana data view setup failed', ['pattern' => $this->dataViewPattern(), 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Changes whenever the mapping or patterns change, so the template is re-sent. */
+    protected function templateHash(): string
+    {
+        return md5(json_encode([$this->indexPatterns(), $this->mapping()]));
+    }
+
+    protected function isRemembered(string $key): bool
+    {
+        if (isset(static::$readyKeys[$key])) {
+            return true;
+        }
+
+        try {
+            if (Cache::get($key)) {
+                return static::$readyKeys[$key] = true;
+            }
+        } catch (\Throwable $e) {
+            // Cache unavailable: fall back to the in-process flag only.
+        }
+
+        return false;
+    }
+
+    protected function remember(string $key): void
+    {
+        static::$readyKeys[$key] = true;
+
+        try {
+            Cache::forever($key, true);
+        } catch (\Throwable $e) {
+            // Cache unavailable: the in-process flag still avoids repeats.
+        }
+    }
+
+    /** True when no other attempt was made for $key in the last $seconds. */
+    protected function claimAttempt(string $key, int $seconds): bool
+    {
+        try {
+            return Cache::add($key, true, $seconds);
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
+    /** Forgets the setup flags, e.g. after the template or data view was deleted by hand. */
+    public static function forgetSetup(): void
+    {
+        static::$readyKeys = [];
     }
 
     /**
@@ -142,10 +262,13 @@ abstract class LogSearchService
         return [$this->indexPrefix, $this->indexPrefix . '-*'];
     }
 
-    /** Kibana data view pattern: one view covers the bare index and every dated one. */
+    /**
+     * Kibana data view pattern: one view covers the bare index and every dated one.
+     * Listed exactly rather than "{prefix}*", so "user" does not also pull in "user_actions".
+     */
     public function dataViewPattern(): string
     {
-        return $this->indexPrefix . '*';
+        return implode(',', $this->indexPatterns());
     }
 
     /** Display name of the Kibana data view. */
@@ -176,6 +299,8 @@ abstract class LogSearchService
             'name' => $this->templateName(),
             'body' => [
                 'index_patterns' => $this->indexPatterns(),
+                // Above Elasticsearch's built-in templates (100), e.g. "logs-*-*"
+                'priority' => 200,
                 'template' => ['mappings' => $this->mapping()],
             ],
         ]);

@@ -2,11 +2,12 @@
 
 namespace Rta\ElasticLogs\Console;
 
+use Rta\ElasticLogs\LogManager;
 use Rta\ElasticLogs\LogSearchService;
 
 /**
- * Shared --type handling: maps a --type key onto the matching search service,
- * as registered in config/elasticsearch.php.
+ * Shared store resolution for the commands: --store=<name> for a dynamic store,
+ * or --type=<key> for a custom service registered under log_types.
  */
 trait ResolvesLogType
 {
@@ -14,11 +15,34 @@ trait ResolvesLogType
 
     protected function resolveService(): ?LogSearchService
     {
-        if (! ($config = $this->logTypeConfig())) {
+        $store = $this->hasOption('store') ? $this->option('store') : null;
+
+        if (! $store && ! $this->option('type')) {
+            $this->error($this->hasOption('store') ? 'Pass --store=<name> or --type=<key>.' : 'Pass --type=<key>.');
             return null;
         }
 
-        return $this->resolvedService = app($config['service']);
+        // Resolving must not create anything: a mistyped --store would leave a
+        // template and a Kibana data view behind.
+        $autoSetup = LogSearchService::$autoSetup;
+        LogSearchService::$autoSetup = false;
+
+        try {
+            if ($store) {
+                return $this->resolvedService = app(LogManager::class)->store($store);
+            }
+
+            if (! ($config = $this->logTypeConfig())) {
+                return null;
+            }
+
+            return $this->resolvedService = app($config['service']);
+        } catch (\InvalidArgumentException $e) {
+            $this->error($e->getMessage());
+            return null;
+        } finally {
+            LogSearchService::$autoSetup = $autoSetup;
+        }
     }
 
     /**

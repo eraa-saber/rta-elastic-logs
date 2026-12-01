@@ -10,6 +10,7 @@ class DeleteLogsMonth extends Command
 
     protected $signature = 'elasticsearch:delete-logs-month
                             {month? : Period to drop, matching the rotation: 2026-11-18, 2026-11 or 2026}
+                            {--store= : Dynamic store name, as passed to ElasticLog::write()}
                             {--type= : Log type key registered under log_types in config/elasticsearch.php}
                             {--older-than= : Instead drop every log older than this many months}
                             {--list : Only list the existing indices}

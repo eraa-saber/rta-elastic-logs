@@ -1,6 +1,6 @@
 {
     "name": "rta/elastic-logs",
-    "description": "Monthly Elasticsearch log indices for Laravel: base search service, index template and maintenance commands.",
+    "description": "Elasticsearch logs for Laravel in one line: ElasticLog::write('store', [...]). Indices, templates and Kibana data views are created on first write.",
     "type": "library",
     "license": "proprietary",
     "require": {
@@ -12,13 +12,19 @@
     "autoload": {
         "psr-4": {
             "Rta\\ElasticLogs\\": "src/"
-        }
+        },
+        "files": [
+            "src/helpers.php"
+        ]
     },
     "extra": {
         "laravel": {
             "providers": [
                 "Rta\\ElasticLogs\\ElasticLogsServiceProvider"
-            ]
+            ],
+            "aliases": {
+                "ElasticLog": "Rta\\ElasticLogs\\Facades\\ElasticLog"
+            }
         }
     },
     "minimum-stability": "stable"

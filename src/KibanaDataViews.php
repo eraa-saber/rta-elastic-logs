@@ -57,7 +57,7 @@ class KibanaDataViews
     {
         $request = Http::acceptJson()
             ->withHeaders(['kbn-xsrf' => 'rta-elastic-logs'])
-            ->timeout(15);
+            ->timeout((int) config('elasticsearch.kibana.timeout', 5));
 
         $username = config('elasticsearch.kibana.username') ?: config('elasticsearch.username');
         $password = config('elasticsearch.kibana.password') ?: config('elasticsearch.password');

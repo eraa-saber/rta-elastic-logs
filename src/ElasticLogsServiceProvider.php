@@ -14,6 +14,9 @@ class ElasticLogsServiceProvider extends ServiceProvider
     {
         // Package defaults; the app's config/elasticsearch.php overrides them.
         $this->mergeConfigFrom(__DIR__ . '/../config/elasticsearch.php', 'elasticsearch');
+
+        $this->app->singleton(LogManager::class);
+        $this->app->singleton(KibanaDataViews::class);
     }
 
     public function boot()
