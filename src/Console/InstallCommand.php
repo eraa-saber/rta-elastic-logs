@@ -5,15 +5,17 @@ namespace Rta\ElasticLogs\Console;
 use Illuminate\Console\Command;
 
 /**
- * One-time setup in a host app: publishes the config and an example service,
- * and appends the connection keys to .env when they are missing.
+ * One-time setup in a host app: publishes the config and appends the connection
+ * keys to .env when they are missing. The example custom service is published
+ * only with --with-example; plain ElasticLog::write() needs no class.
  */
 class InstallCommand extends Command
 {
     protected $signature = 'elastic-logs:install
+                            {--with-example : Also publish an example custom service class}
                             {--force : Overwrite files that were already published}';
 
-    protected $description = 'Publish the Elasticsearch logs config and an example log service';
+    protected $description = 'Publish the Elasticsearch logs config and add the .env keys';
 
     public function handle()
     {
@@ -23,20 +25,22 @@ class InstallCommand extends Command
         ]);
         $this->info('Published config/elasticsearch.php');
 
-        $this->callSilent('vendor:publish', [
-            '--tag' => 'elastic-logs-stubs',
-            '--force' => $this->option('force'),
-        ]);
-        $this->info('Published app/Services/Elasticsearch/ExampleLogsSearchService.php');
+        if ($this->option('with-example')) {
+            $this->callSilent('vendor:publish', [
+                '--tag' => 'elastic-logs-stubs',
+                '--force' => $this->option('force'),
+            ]);
+            $this->info('Published app/Services/Elasticsearch/ExampleLogsSearchService.php');
+        }
 
         $this->appendEnvKeys();
 
         $this->newLine();
         $this->line('Next steps:');
-        $this->line('  1. Set ELASTIC_PASSWORD (and ELASTIC_CA_CERT if verifying SSL) in .env');
-        $this->line('  2. Rename the example service, fill its mapping() and toDocument()');
-        $this->line('  3. Register it under log_types in config/elasticsearch.php');
-        $this->line('  4. php artisan elasticsearch:create-logs-index --type=<your-type>');
+        $this->line('  1. Set ELASTIC_PASSWORD in .env (and KIBANA_HOST if Kibana is not on http://localhost:5601)');
+        $this->line('  2. php artisan config:clear');
+        $this->line("  3. Log from anywhere: ElasticLog::write('user_actions', ['action' => 'login']);");
+        $this->line('     The index and the Kibana data view are created on the first write.');
 
         return self::SUCCESS;
     }
@@ -58,7 +62,10 @@ class InstallCommand extends Command
             'ELASTIC_SSL_VERIFY' => 'false',
             'ELASTIC_CA_CERT' => '',
             'ELASTIC_LOGS_ROTATION' => 'monthly',
-            'KIBANA_HOST' => '',
+            'ELASTIC_LOGS_DEFAULT_STORE' => 'app_logs',
+            'ELASTIC_LOGS_PREFIX' => '',
+            'ELASTIC_LOGS_QUEUE' => 'false',
+            'KIBANA_HOST' => 'http://localhost:5601',
         ];
 
         $missing = array_filter($keys, fn ($key) => ! preg_match('/^' . $key . '=/m', $env), ARRAY_FILTER_USE_KEY);

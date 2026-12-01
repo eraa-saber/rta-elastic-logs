@@ -10,10 +10,11 @@ class CreateLogsIndex extends Command
     use ResolvesLogType;
 
     protected $signature = 'elasticsearch:create-logs-index
+                            {--store= : Dynamic store name, as passed to ElasticLog::write()}
                             {--type= : Log type key registered under log_types in config/elasticsearch.php}
                             {--month= : Period to create, matching the rotation: 2026-11-18, 2026-11 or 2026 (defaults to now; ignored for single)}';
 
-    protected $description = 'Register the index template for a log type and create its current index';
+    protected $description = 'Register a store\'s template, create its current index and its Kibana data view (optional: writes do this on their own)';
 
     public function handle()
     {
